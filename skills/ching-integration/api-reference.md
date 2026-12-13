@@ -221,6 +221,13 @@ Statuses: `active` | `trialing` | `past_due` | `canceled` | `incomplete` | `inco
 ```
 
 `true` = stays `active` until `current_period_end` then transitions to `canceled`.
+`false` (default) = canceled immediately and for good - also on a subscription already scheduled to cancel (it overrides the schedule; it does not undo it). Cancelling an already-canceled subscription is a no-op.
+
+### `POST /subscriptions/{id}/resume`
+
+Undo a scheduled cancellation (`cancel_at_period_end: true`). No body. The subscription keeps its current period and renews as usual - no charge, no new subscription. Returns the subscription and fires `subscription.updated` with `cancel_at_period_end: false`. No-op when nothing is scheduled; `409 subscription_not_resumable` for a `canceled` / `incomplete_expired` subscription.
+
+The `next_charge_*` estimate on `GET /subscriptions/{id}` already uses `pending_price` when a scheduled plan change takes effect at the next renewal.
 
 ### `GET /subscriptions/{id}`, `GET /subscriptions`
 
@@ -421,6 +428,7 @@ Billing
   POST   /subscriptions
   GET    /subscriptions[/{id}]
   POST   /subscriptions/{id}/cancel
+  POST   /subscriptions/{id}/resume
   POST   /charges
   GET    /charges[/{id}]
   POST   /refunds
