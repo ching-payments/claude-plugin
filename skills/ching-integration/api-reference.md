@@ -227,6 +227,24 @@ Statuses: `active` | `trialing` | `past_due` | `canceled` | `incomplete` | `inco
 
 Undo a scheduled cancellation (`cancel_at_period_end: true`). No body. The subscription keeps its current period and renews as usual - no charge, no new subscription. Returns the subscription and fires `subscription.updated` with `cancel_at_period_end: false`. No-op when nothing is scheduled; `409 subscription_not_resumable` for a `canceled` / `incomplete_expired` subscription.
 
+### `POST /subscriptions/{id}/discounts`
+
+```json
+{ "discount": "disc_..." }
+```
+
+Attach a discount to a running (`active` / `trialing` / `past_due`) subscription. No charge now: the discount reduces the next renewal(s) per its `duration` - 100% with `duration: "once"` makes the next renewal free, 50% `once` halves it. The discount must be on, inside its active window, under its caps, and target the subscription's product/price in its currency. Intro-by-days discounts are start-only. Errors: `409 subscription_not_discountable`, `404 discount_not_found`, `409 discount_inactive`, `409 discount_max_redemptions_reached`, `400 discount_not_applicable`, `400 discount_not_supported`, `409 discount_already_attached`. Returns the subscription (`next_charge_*` reflects the discount) and fires `discount.applied`.
+
+### `POST /subscriptions/{id}/delay_next_charge`
+
+```json
+{ "days": 14 }
+```
+
+Free days: extends the current period (or trial) by `days` (1-365) and moves `billing_cycle_anchor` by the same amount, so later renewals shift too. Nothing charged or refunded. `active` / `trialing` only (`409 subscription_not_delayable` for `past_due` - attach a discount instead); `409 subscription_renewing` if a renewal is running - retry. Fires `subscription.updated` with `current_period_end` and `previous_period_end`.
+
+`change_price` never grants the target price's `trial_period_days` (trials apply only when a subscription starts). To give an upgrading customer free time, call `change_price` with `change_timing: "at_period_end"` and/or `delay_next_charge`, or attach a 100% `once` discount.
+
 The `next_charge_*` estimate on `GET /subscriptions/{id}` already uses `pending_price` when a scheduled plan change takes effect at the next renewal.
 
 ### `GET /subscriptions/{id}`, `GET /subscriptions`
@@ -429,6 +447,8 @@ Billing
   GET    /subscriptions[/{id}]
   POST   /subscriptions/{id}/cancel
   POST   /subscriptions/{id}/resume
+  POST   /subscriptions/{id}/discounts
+  POST   /subscriptions/{id}/delay_next_charge
   POST   /charges
   GET    /charges[/{id}]
   POST   /refunds
