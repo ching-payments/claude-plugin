@@ -250,7 +250,13 @@ Undo a scheduled cancellation (`cancel_at_period_end: true`). No body. The subsc
 { "discount": "disc_..." }
 ```
 
-Attach a discount to a running (`active` / `trialing` / `past_due`) subscription. No charge now: the discount reduces the next renewal(s) per its `duration` - 100% with `duration: "once"` makes the next renewal free, 50% `once` halves it. The discount must be on, inside its active window, under its caps, and target the subscription's product/price in its currency. Intro-by-days discounts are start-only. Errors: `409 subscription_not_discountable`, `404 discount_not_found`, `409 discount_inactive`, `409 discount_max_redemptions_reached`, `400 discount_not_applicable`, `400 discount_not_supported`, `409 discount_already_attached`. Returns the subscription (`next_charge_*` reflects the discount) and fires `discount.applied`.
+or `{ "code": "WELCOME" }` (a coupon code; a code shared by several rules attaches every rule that fits).
+
+Attach a discount to a running (`active` / `trialing` / `past_due`) subscription. No charge now: the discount reduces the next renewal(s) per its `duration` - 100% with `duration: "once"` makes the next renewal free, 50% `once` halves it. The discount must be on, inside its active window, under its caps, and target the subscription's product/price in its currency. Intro-by-days discounts are start-only. Errors: `409 subscription_not_discountable`, `404 discount_not_found`, `409 discount_inactive`, `409 discount_max_redemptions_reached`, `400 discount_not_applicable`, `400 discount_not_supported`, `409 discount_already_attached`. Attaching is the redemption: it counts toward the caps now; renewals don't count again and aren't blocked by caps. Returns the subscription (`next_charge_*` reflects the discount, `discounts[]` lists attached discounts with their `di_*` ids) and fires `discount.applied` (`data`: `id` di_*, `subscription`, `customer`, `discount` disc_*, `status`, `charges_applied`).
+
+### `DELETE /subscriptions/{id}/discounts/{applied_id}`
+
+Remove an attached discount (`di_*`). It stops reducing charges from the next renewal; past charges are unchanged. `404 applied_discount_not_found`, `409 applied_discount_not_active` (already completed/removed). Fires `discount.removed`. `discount.expired` fires when a discount's `duration` runs out.
 
 ### `POST /subscriptions/{id}/delay_next_charge`
 
@@ -477,6 +483,7 @@ Billing
   POST   /subscriptions/{id}/cancel
   POST   /subscriptions/{id}/resume
   POST   /subscriptions/{id}/discounts
+  DELETE /subscriptions/{id}/discounts/{applied_id}
   POST   /subscriptions/{id}/delay_next_charge
   POST   /subscriptions/{id}/payment_method
   POST   /charges
