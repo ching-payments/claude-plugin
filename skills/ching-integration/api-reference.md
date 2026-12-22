@@ -31,6 +31,16 @@ Errors:
 
 Common error codes: `NO_ACCESS_ERROR` (401), `NOT_FOUND_ERROR` (404), `LIVE_KEY_INACTIVE_ERROR` (401), `price_archived` (400), validation codes per resource.
 
+## Idempotency
+
+Send `Idempotency-Key: <uuid>` on any `POST` (charges, subscriptions, refunds...). The first request runs; a retry with the same key and body within 24 hours returns the saved response with `Idempotent-Replayed: true` and does not run again - safe to retry after a timeout. Same key with a different body: `400 idempotency_key_reused`. First request still running: `409 idempotency_key_in_use` (retry shortly). Keys are per project and mode.
+
+## Testing failures
+
+- Card `4000 0000 0000 0002`: declined on the sandbox form, nothing saved.
+- Card `4000 0000 0000 0341`: saves fine, every later charge declines (start, renewal, dunning retry, upgrade). Also `POST /payment_methods/test-card` with `card_index: 3`.
+- `POST /subscriptions/{id}/simulate_renewal` (test keys only): runs the renewal - or the next dunning retry for a `past_due` subscription - now, through the same code as the cron. Returns `{ outcome, charge, failure_message, subscription }`; `outcome`: `renewed` | `declined` | `canceled` | `no_payment_method` | `locked` | `frozen` | `error`. `409 subscription_not_renewable` unless `active` / `trialing` / `past_due`.
+
 ## Checkout Sessions
 
 Hosted checkout - redirect the customer here to subscribe or pay.
@@ -44,6 +54,7 @@ Request:
 | `price` | string | yes | `price_...` (determines amount, currency, interval) |
 | `success_url` | string | yes | Where to redirect after success |
 | `cancel_url` | string | yes | Where to redirect on cancel |
+| `subscription_data.trial_end` | string | no | Recurring price only. ISO 8601 date-time (up to 730 days ahead): the subscription starts `trialing` and the first charge and billing day are that moment, overriding the price's trial. |
 
 Response:
 ```json
@@ -192,6 +203,8 @@ Cancel a scheduled price migration.
 | `payment_method` | string | yes | Must be active `pm_*` on this customer |
 | `price` | string | yes | |
 | `metadata` | object | no | |
+| `trial_end` | string | no | ISO 8601 date-time up to 730 days ahead. The subscription starts `trialing`; nothing is charged now; the first charge and billing day are this moment. Overrides the price's trial. Use when moving subscribers from another provider. |
+| `trial_period_days` | integer | no | 1-730, instead of `trial_end`. Sending both: `400 trial_conflict`. |
 
 Response:
 ```json
@@ -215,6 +228,8 @@ Response:
 ```
 
 Statuses: `active` | `trialing` | `past_due` | `canceled` | `incomplete` | `incomplete_expired`.
+
+A declined renewal moves the subscription to `past_due` and it is retried 3, 7 and 14 days apart, then canceled (`subscription.canceled` with `reason: dunning_exhausted`). The merchant can change the gaps, or keep it `past_due` with no more retries after the last one, in the dashboard (Settings → Failed renewals). `subscription.past_due` carries `next_retry_at` (null when no retry is scheduled).
 
 ### `POST /subscriptions/{id}/cancel`
 
@@ -312,6 +327,8 @@ Statuses: `succeeded` | `failed` | `pending` | `processing` | `canceled`.
 | `metadata` | object | no | |
 
 Response statuses: `succeeded` | `failed` | `pending`.
+
+Refunds carry `document`: `null`, or `{ status: "issued" | "skipped" | "failed", number, pdf_url }` when the project issues refund documents automatically (dashboard Settings → Refund documents, Glance invoicing). Licensed dealer: a credit note for the refunded amount (with its negative receipt). Exempt dealer: receipt cancellation on a full refund, negative receipt on a partial one. A document failure never fails the refund.
 
 ### `GET /refunds/{id}`, `GET /refunds`
 
