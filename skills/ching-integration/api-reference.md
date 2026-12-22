@@ -73,6 +73,7 @@ Request:
 | `success_url` | string | yes | |
 | `cancel_url` | string | yes | |
 | `metadata` | object | no | Arbitrary key/value |
+| `subscription` | string | no | `sub_...` of the same customer (`active` / `trialing` / `past_due`). When the session succeeds, the new card becomes that subscription's payment method - a hosted update-card page. |
 
 Response:
 ```json
@@ -80,6 +81,7 @@ Response:
   "id": "seti_abc",
   "object": "setup_session",
   "customer": "cus_xxx",
+  "subscription": null,
   "status": "pending",
   "url": "https://secured.ching.co.il/setup/seti_abc",
   "success_url": "...",
@@ -243,6 +245,16 @@ Attach a discount to a running (`active` / `trialing` / `past_due`) subscription
 
 Free days: extends the current period (or trial) by `days` (1-365) and moves `billing_cycle_anchor` by the same amount, so later renewals shift too. Nothing charged or refunded. `active` / `trialing` only (`409 subscription_not_delayable` for `past_due` - attach a discount instead); `409 subscription_renewing` if a renewal is running - retry. Fires `subscription.updated` with `current_period_end` and `previous_period_end`.
 
+### `POST /subscriptions/{id}/payment_method`
+
+```json
+{ "payment_method": "pm_..." }
+```
+
+Move the subscription onto another saved card of the same customer. Renewals always charge the subscription's own card (`default_payment_method`), never the customer's default card, so this is how a customer changes the card on a running subscription. To collect a brand-new card and attach it in one step, create a setup session with `subscription`. Nothing is charged now. A `past_due` subscription whose retries stopped because it had no usable card is retried on the next renewal run. Errors: `400 payment_method_not_owned`, `400 payment_method_inactive`, `409 subscription_not_updatable` (canceled / incomplete). Returns the subscription and fires `subscription.updated` with `default_payment_method`.
+
+An immediate upgrade through `change_price` charges the new price for the share of the period left, minus a credit for the unused part of the old plan (capped at what was paid this period; same currency and cycle only, none in a trial). The response carries `charge_amount` and `credit_amount`; pass `credit_unused: false` to skip the credit.
+
 `change_price` never grants the target price's `trial_period_days` (trials apply only when a subscription starts). To give an upgrading customer free time, call `change_price` with `change_timing: "at_period_end"` and/or `delay_next_charge`, or attach a 100% `once` discount.
 
 The `next_charge_*` estimate on `GET /subscriptions/{id}` already uses `pending_price` when a scheduled plan change takes effect at the next renewal.
@@ -403,11 +415,11 @@ List endpoints use cursor pagination:
 GET /customers?limit=25&starting_after=cus_xyz
 ```
 
-Response includes `has_more: boolean` and the last item's `id` is used as the next `starting_after`.
+`limit` is 1-100 (default 100). Lists are newest first. The response includes `has_more: boolean`; pass the last item's `id` as the next `starting_after` until `has_more` is false. An unknown cursor returns `400 invalid_starting_after`. Paginated: customers, charges, subscriptions, refunds, documents, products, prices, discounts.
 
 ## Idempotency
 
-Include an `Idempotency-Key: <any-unique-string>` header on mutating requests to safely retry. CHING replays the original response for up to 24 hours.
+The API does not support an `Idempotency-Key` header yet. Before retrying a mutating request after a timeout, check whether the first attempt went through (for example, list the customer's charges).
 
 ## Rate Limits
 
@@ -449,6 +461,7 @@ Billing
   POST   /subscriptions/{id}/resume
   POST   /subscriptions/{id}/discounts
   POST   /subscriptions/{id}/delay_next_charge
+  POST   /subscriptions/{id}/payment_method
   POST   /charges
   GET    /charges[/{id}]
   POST   /refunds
